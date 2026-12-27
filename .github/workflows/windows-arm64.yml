@@ -4,11 +4,12 @@
 # out for now: PdfCraft saw an intermittent access violation in egui UI tests there.)
 name: Windows ARM64
 
-# Nightly on main and on pushes to `release` (dependency and runner-image drift shows up within a
-# day, and always before a release ships), and on PRs that change the Windows packaging itself.
+# Every day on the newest nightly version, once it is out, and on pushes to `release` (dependency and
+# runner-image drift shows up within a day, and always before a release ships), and on PRs that
+# change the Windows packaging itself.
 on:
   schedule:
-    - cron: "13 6 * * *"
+    - cron: "13 11 * * *"
   push:
     branches: [release]
   pull_request:
@@ -27,34 +28,35 @@ permissions:
 jobs:
   # The shared workflow saves its Cargo cache only in a run on main: 2 GB a night, which the next
   # run almost never finds and which pushes the caches pull requests need out of the repository's
-  # 10 GB. So a run on main only starts this workflow again, on a branch at the same commit.
+  # 10 GB. So a run on main only starts this workflow again, on the tag of the newest nightly
+  # version.
   start:
-    name: start on nightly-windows-arm64
+    name: start on the newest nightly version
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: write
-      contents: write
+      contents: read
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
-      - name: Move the branch to this commit and start the run there
+      - name: Start the run on the tag
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          BRANCH: nightly-windows-arm64
         run: |
           set -euo pipefail
-          if gh api "repos/$GH_REPO/git/ref/heads/$BRANCH" --silent 2>/dev/null; then
-            gh api --method PATCH "repos/$GH_REPO/git/refs/heads/$BRANCH" -f sha="$GITHUB_SHA" -F force=true --silent
-          else
-            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$GITHUB_SHA" --silent
+          tag="$(gh release list --exclude-drafts --limit 50 --json tagName,publishedAt \
+            --jq '[.[] | select(.tagName | contains("-nightly."))] | max_by(.publishedAt) | .tagName // empty')"
+          if [ -z "$tag" ]; then
+            echo "::error::no nightly version found"
+            exit 1
           fi
-          gh workflow run windows-arm64.yml --ref "$BRANCH"
-          echo "Started on $BRANCH at ${GITHUB_SHA::9}." >> "$GITHUB_STEP_SUMMARY"
+          gh workflow run windows-arm64.yml --ref "$tag"
+          echo "Started on $tag." >> "$GITHUB_STEP_SUMMARY"
 
   windows-arm64:
     if: github.ref != 'refs/heads/main'
