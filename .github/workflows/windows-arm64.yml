@@ -4,18 +4,9 @@
 # out for now: PdfCraft saw an intermittent access violation in egui UI tests there.)
 name: Windows ARM64
 
-# Every day on the newest nightly version, once it is out, and on pushes to `release` (dependency and
-# runner-image drift shows up within a day, and always before a release ships), and on PRs that
-# change the Windows packaging itself.
+# Nightly on main and on pushes to `release` (dependency and runner-image drift shows up within a
+# day, and always before a release ships), and on PRs that change the Windows packaging itself.
 on:
-  schedule:
-    - cron: "13 11 * * *"
-  push:
-    branches: [release]
-  pull_request:
-    paths:
-      - .github/workflows/windows-arm64.yml
-      - packaging/windows/**
   workflow_dispatch:
 
 concurrency:
@@ -26,40 +17,7 @@ permissions:
   contents: read
 
 jobs:
-  # The shared workflow saves its Cargo cache only in a run on main: 2 GB a night, which the next
-  # run almost never finds and which pushes the caches pull requests need out of the repository's
-  # 10 GB. So a run on main only starts this workflow again, on the tag of the newest nightly
-  # version.
-  start:
-    name: start on the newest nightly version
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - name: Harden runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          egress-policy: audit
-      - name: Start the run on the tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          tag="$(gh release list --exclude-drafts --limit 50 --json tagName,publishedAt \
-            --jq '[.[] | select(.tagName | contains("-nightly."))] | max_by(.publishedAt) | .tagName // empty')"
-          if [ -z "$tag" ]; then
-            echo "::error::no nightly version found"
-            exit 1
-          fi
-          gh workflow run windows-arm64.yml --ref "$tag"
-          echo "Started on $tag." >> "$GITHUB_STEP_SUMMARY"
-
   windows-arm64:
-    if: github.ref != 'refs/heads/main'
     # Intentionally tracked at @main (not SHA-pinned) so org-wide CI improvements, security fixes, and build optimizations propagate without PR churn across all craftapp repos.
     uses: storytold/craft-common-actions/.github/workflows/windows-arm64.yml@main
     with:
